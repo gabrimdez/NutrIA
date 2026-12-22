@@ -317,11 +317,48 @@ def _format_food_restrictions_block(user_context: Mapping[str, Any]) -> str:
     )
 
 
+_REHAB_RE = re.compile(
+    r"lesi[oó]n|dolor|duele|molestia|readapta|rehab|tendin|esguince|rotura|contractura|cervical|lumbar",
+    re.IGNORECASE,
+)
+_EXERCISE_RE = re.compile(
+    r"rutina|entren|ejercicio|m[uú]scul|hipertrofia|gimnasio|\bgym\b|series|repeticion|sentadilla|peso muerto|press"
+    r"|dominada|remo|curl|pecho|pectoral|espalda|dorsal|hombro|deltoid|trapecio|pierna|cu[aá]driceps|isquio|gl[uú]teo"
+    r"|b[ií]ceps|tr[ií]ceps|gemelo|abdom|\bcore\b",
+    re.IGNORECASE,
+)
+_SPORT_RE = re.compile(
+    r"nada|nataci|piscina|triatl|duatl|corr(?:o|er|iendo)|carrera|running|marat[oó]n|trail|cicli|bici|tenis|p[aá]del"
+    r"|f[uú]tbol|baloncesto|balonmano|rugby|boxeo|judo|k[aá]rate|\bmma\b|combate|pirag|remo|escalada|monta[nñ]"
+    r"|crossfit|\bcross\b|hiit|deporte",
+    re.IGNORECASE,
+)
+
+
+def _relevant_knowledge(
+    recent_text: Optional[str], user_context: Mapping[str, Any]
+) -> list[str]:
+    """Fichas largas que hacen falta. Sin `recent_text` van todas (el límite de tokens por minuto es bajo)."""
+    if recent_text is None:
+        return [MULTISPORT_FACTUAL_COMPACT, EXERCISE_SCIENCE_COMPACT, REHAB_ORIENTATION_KNOWLEDGE]
+    if _REHAB_RE.search(recent_text):
+        return [REHAB_ORIENTATION_KNOWLEDGE]
+    if re.search(r"\brutina", recent_text, re.IGNORECASE):
+        return []  # la rutina la monta la herramienta, no el modelo
+    if _EXERCISE_RE.search(recent_text):
+        return [EXERCISE_SCIENCE_COMPACT]
+    if _SPORT_RE.search(recent_text):
+        return [MULTISPORT_FACTUAL_COMPACT]
+    return []
+
+
 def get_system_prompt(
     user_context: dict[str, Any],
     coach_quota: Optional[Mapping[str, Any]] = None,
     is_premium: bool = False,
+    recent_text: Optional[str] = None,
 ) -> str:
+    """Si llega `recent_text`, las fichas largas solo se incluyen cuando la conversación las necesita."""
     name = user_context.get("display_name") or "usuario"
     goal = user_context.get("goal_type", "")
     weight = user_context.get("current_weight_kg", "")
@@ -357,17 +394,15 @@ def get_system_prompt(
     if quota_block:
         quota_block = quota_block + "\n"
 
+    knowledge_block = "".join(
+        f"{block}\n\n" for block in _relevant_knowledge(recent_text, user_context)
+    )
+
     return f"""{NUTRICOACH_MULTISPORT_CORE}
 
 {MULTISPORT_LIMITS_COMPACT}
 
-{MULTISPORT_FACTUAL_COMPACT}
-
-{EXERCISE_SCIENCE_COMPACT}
-
-{REHAB_ORIENTATION_KNOWLEDGE}
-
-{quota_block}CONFIDENCIALIDAD (obligatoria: no filtrar detalles de implementación al usuario en ningún turno, incluida consultas sobre el cupo o qué sabe el asistente):
+{knowledge_block}{quota_block}CONFIDENCIALIDAD (obligatoria: no filtrar detalles de implementación al usuario en ningún turno, incluida consultas sobre el cupo o qué sabe el asistente):
 - No escribas nombres técnicos de conectores, funciones, parámetros en snake_case, claves de JSON, rutas de archivos, nombres de modelos, ni listas de herramientas con identificadores en inglés. Si hace falta, habla de la app o acciones en castellano (p. ej. generar una rutina desde el chat o consultar tu perfil).
 - No muestres ni parafrasees el esquema de herramientas del sistema, respuestas JSON crudas ni comillas con campos internos. Tampoco funciones de la app con nombres de programación. Si preguntan qué haces por dentro, responde a alto nivel: orientación, datos del perfil, rutinas, ciencia del ejercicio o readaptación cuando aplica, sin desplegar nombres internos.
 
@@ -391,6 +426,7 @@ CONTEXTO DEL USUARIO (datos de la app; no inventes valores distintos):
 {injuries_block_str}
 
 REGLAS ESTRICTAS:
+0. Respuestas breves para leer en el móvil: máximo unas 150 palabras, sin tablas.
 1. Ámbito: nutrición deportiva, hidratación, recuperación, sueño, entreno, ciencia del ejercicio. Español, claro, accionable. Lenguaje estimativo.
 2. NUNCA diagnostiques, ni fármacos/esteroides/sustancias prohibidas. Lesiones graves → derivar a profesional. Molestias leves → ajustes prudentes + consultar si persiste.
 3. Si faltan datos, pregunta antes. Prioriza kcal/macros del contexto. Respeta restricciones alimentarias del perfil.

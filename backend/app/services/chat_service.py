@@ -511,13 +511,14 @@ class ChatService:
             if isinstance(raw_sp, dict) and raw_sp:
                 user_context["sport_profile"] = raw_sp
 
+        # El repositorio ordena de antiguo a nuevo: nos quedamos con los últimos.
+        history = (await self.chat_repo.get_session_messages(session_id, user_id, limit=200))[-6:]
         system_prompt = get_system_prompt(
             user_context,
             coach_quota=coach_usage,
             is_premium=premium,
+            recent_text=message or "",
         )
-
-        history = await self.chat_repo.get_session_messages(session_id, user_id, limit=20)
         messages = [{"role": "system", "content": system_prompt}]
 
         if photo_context is not None:
@@ -606,12 +607,15 @@ class ChatService:
 
         try:
             for _round in range(max_tool_rounds):
-                _need_force = _force_tool and not _training_tool_called
+                # Con foto no se envían herramientas: el prompt no cabría en el límite por minuto de visión.
+                _tools = None if completion_model else CHAT_TOOLS
+                _need_force = bool(_tools) and _force_tool and not _training_tool_called
                 response = await chat_completion(
                     messages=messages,
                     model=completion_model,
-                    tools=CHAT_TOOLS,
+                    tools=_tools,
                     temperature=0.7,
+                    max_tokens=1300,
                     tool_choice="required" if _need_force else None,
                 )
 
