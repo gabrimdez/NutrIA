@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Button, Input, LoadingScreen, MealTypePickerSheet, Surface, UnitPicker } from '../../../src/components';
 import { MacroEnergySplitBar, MacroSummarySection } from '../../../src/components/ui/MacroSummaryPreview';
 import { colors, spacing, typography, borderRadius, screenPaddingX, actionIntentStyles } from '../../../src/theme';
+import { confidenceToReview } from '../../../src/lib/confidenceLabel';
 import { formatMacroGForInput, roundMacroG } from '../../../src/lib/mealItemMath';
 import { type FoodUnit, fromGrams, toGrams } from '../../../src/lib/foodUnits';
 import { usePhotoMeal, type EditablePhotoAnalysisItem } from './PhotoMealContext';
@@ -267,10 +268,10 @@ export default function PhotoMealIndexScreen() {
 
               <MacroSummarySection style={{ marginTop: spacing.lg }} kcal={totals.kcal} proteinG={totals.protein} carbsG={totals.carbs} fatG={totals.fat} />
 
-              {analysis?.overall_confidence && analysis.overall_confidence !== 'high' && analysis.overall_confidence !== 'manual' ? (
+              {confidenceToReview(analysis?.overall_confidence) ? (
                 <Surface variant="subtle" style={s.warningCard} padding="md">
                   <Ionicons name="alert-circle-outline" size={18} color={colors.warning} />
-                  <Text style={s.warningText}>Confianza {analysis.overall_confidence}. Revisa cantidades o usa “Solucionar”.</Text>
+                  <Text style={s.warningText}>Confianza {confidenceToReview(analysis?.overall_confidence)}. Revisa cantidades o usa “Solucionar”.</Text>
                 </Surface>
               ) : null}
 

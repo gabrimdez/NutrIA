@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { ApiError, authGet, authPost, WEB_COOKIE_SESSION_TOKEN } from './api';
+import { ApiError, authGet, authPost, ConnectionError } from './api';
 
 /** SecureStore only allows [a-zA-Z0-9._-] — no @ or / */
 const TOKEN_KEY = 'nutriforce_access_token';
@@ -91,7 +91,8 @@ async function getRefreshToken(): Promise<string | null> {
     return token?.trim() || null;
   }
   const token = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
-  return token?.trim() || null;
+  // `setRefreshToken` guarda en AsyncStorage cuando el llavero falla.
+  return token?.trim() || (await AsyncStorage.getItem(REFRESH_TOKEN_KEY))?.trim() || null;
 }
 
 async function deleteRefreshToken(): Promise<void> {
@@ -104,6 +105,7 @@ async function deleteRefreshToken(): Promise<void> {
   } catch {
     // Ignore — best effort
   }
+  await AsyncStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
 async function setStoredUser(user: StoredUser): Promise<void> {
@@ -168,16 +170,39 @@ export async function saveAuth(token: string, user: StoredUser, refreshToken?: s
   ]);
 }
 
+/** El servidor rechaza el token de renovación. Un corte, un 5xx o un 429 no significan eso. */
+function isSessionRejected(error: unknown): boolean {
+  return error instanceof ApiError && [400, 401, 403, 422].includes(error.status);
+}
+
+/**
+ * Pide una sesión nueva. `null` = el servidor la ha dado por terminada y se borra del móvil.
+ * Si el servidor no contesta lanza el error y las credenciales guardadas se conservan.
+ */
 export async function refreshAuth(): Promise<{ token: string; user: StoredUser; refreshToken?: string | null } | null> {
   const refreshToken = await getRefreshToken();
+  const requestRefresh = () =>
+    authPost<AuthResponse>('/api/v1/auth/refresh', refreshToken ? { refresh_token: refreshToken } : {});
   try {
-    const data = await authPost<AuthResponse>('/api/v1/auth/refresh', refreshToken ? { refresh_token: refreshToken } : {});
-    if (!data?.user?.id) return null;
+    const data = await requestRefresh().catch((error: unknown) => {
+      if (error instanceof ConnectionError && error.kind === 'offline') return requestRefresh();
+      throw error;
+    });
     await saveAuth(data.access_token, data.user, data.refresh_token ?? null);
     return { token: data.access_token, user: data.user, refreshToken: data.refresh_token ?? null };
-  } catch {
+  } catch (error) {
+    if (!isSessionRejected(error)) throw error;
     await Promise.all([deleteToken(), deleteRefreshToken(), deleteStoredUser()]);
     return null;
+  }
+}
+
+/** Al abrir la app: si el servidor no contesta, se sigue con la sesión guardada y se renovará en la siguiente petición. */
+async function refreshOrKeep(token: string, user: StoredUser | null, refreshToken: string | null) {
+  try {
+    return await refreshAuth();
+  } catch {
+    return user?.id ? { token, user, refreshToken } : null;
   }
 }
 
@@ -194,7 +219,7 @@ export async function loadAuth(): Promise<{ token: string; user: StoredUser; ref
       if (user?.id) return { token: token.trim(), user, refreshToken };
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
-        return refreshAuth();
+        return refreshOrKeep(token.trim(), raw, refreshToken);
       }
     }
     return raw?.id ? { token: token.trim(), user: raw, refreshToken } : null;
@@ -215,7 +240,7 @@ export async function loadAuth(): Promise<{ token: string; user: StoredUser; ref
     }
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
-      return refreshAuth();
+      return refreshOrKeep(token.trim(), raw, refreshToken);
     }
     return { token: token.trim(), user: raw, refreshToken };
   }

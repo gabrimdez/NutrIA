@@ -23,6 +23,9 @@ from app.services.email_service import send_email_verification_email, send_passw
 TOKEN_DAYS = 7
 ACCESS_TOKEN_MINUTES = 15
 PERSISTENT_REFRESH_COOKIE_DAYS = 90
+# Si la app no llega a recibir la respuesta de /refresh (corte de red, app en segundo plano), vuelve a
+# presentar el token anterior. Se acepta durante este margen y solo si su sustituto sigue sin usarse.
+REFRESH_REPLAY_WINDOW = timedelta(hours=1)
 logger = logging.getLogger(__name__)
 
 _GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
@@ -33,6 +36,10 @@ _APPLE_ISSUER = "https://appleid.apple.com"
 
 def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
 def _jwt_secret() -> str:
@@ -216,13 +223,26 @@ class AuthService:
             )
         return await self._issue_session(user, remember_me)
 
+    async def _is_replay_of_lost_response(self, stored, now: datetime) -> bool:
+        """Token ya rotado cuyo sustituto nunca se usó: el cliente no recibió la respuesta anterior.
+
+        Tras cerrar sesión o cambiar la contraseña el sustituto queda revocado, así que se rechaza.
+        """
+        if not stored.replaced_by_hash or now - _as_utc(stored.revoked_at) > REFRESH_REPLAY_WINDOW:
+            return False
+        successor = await self.auth_repo.get_refresh_token(stored.replaced_by_hash)
+        return successor is not None and successor.revoked_at is None
+
     async def refresh_session(self, refresh_token: str | None) -> AuthSessionBundle:
         if not refresh_token:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No autenticado")
         now = _now_utc()
         token_hash = _hash_refresh_token(refresh_token)
         stored = await self.auth_repo.get_refresh_token(token_hash)
-        if not stored or stored.revoked_at is not None:
+        lost_successor_hash: str | None = None
+        if stored and stored.revoked_at is not None and await self._is_replay_of_lost_response(stored, now):
+            lost_successor_hash = stored.replaced_by_hash
+        if not stored or (stored.revoked_at is not None and lost_successor_hash is None):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sesion expirada. Inicia sesion de nuevo.")
         if stored.expires_at is not None and stored.expires_at <= now:
             await self.auth_repo.revoke_refresh_token(token_hash, now)
@@ -241,7 +261,11 @@ class AuthService:
             token_version=int(user.token_version or 0),
             expires_at=stored.expires_at,
         )
-        await self.auth_repo.revoke_refresh_token(token_hash, now, replaced_by_hash=new_hash)
+        if lost_successor_hash:
+            await self.auth_repo.revoke_refresh_token(lost_successor_hash, now, replaced_by_hash=new_hash)
+            await self.auth_repo.relink_rotated_refresh_token(token_hash, new_hash)
+        else:
+            await self.auth_repo.revoke_refresh_token(token_hash, now, replaced_by_hash=new_hash)
         return AuthSessionBundle(
             access_token=create_access_token(str(user.id), user.email, user.token_version),
             refresh_token=new_refresh,

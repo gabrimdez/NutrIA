@@ -20,6 +20,7 @@ import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Svg, { Defs, Mask, Rect as SvgRect } from 'react-native-svg';
+import { ensureSession } from '../../src/lib/api';
 import { parseMealTypeParam } from '../../src/lib/mealDisplay';
 import { toUserFacingErrorMessage } from '../../src/lib/userFacingError';
 import { resolvedDiaryYmd } from '../../src/lib/diaryDate';
@@ -63,6 +64,11 @@ export default function MealScannerScreen() {
   useEffect(() => {
     setLastSection('scanner');
   }, [setLastSection]);
+
+  // Si la sesión ha terminado, se pide entrar ahora y no después de hacer la foto.
+  useEffect(() => {
+    void ensureSession();
+  }, []);
 
   useEffect(() => {
     setMode(parseModeParam(modeParam));

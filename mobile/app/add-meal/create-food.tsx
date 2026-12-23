@@ -16,6 +16,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../src/lib/api';
+import { confidenceLabel } from '../../src/lib/confidenceLabel';
 import { toUserFacingErrorMessage } from '../../src/lib/userFacingError';
 import { Button, Input, Surface, UnitPicker } from '../../src/components';
 import { colors, spacing, typography, screenPaddingX, borderRadius, actionIntentStyles } from '../../src/theme';
@@ -28,12 +29,6 @@ type MacroEstimateResponse = {
   fat_g: number;
   confidence?: 'high' | 'medium' | 'low' | null;
   notes?: string;
-};
-
-const CONFIDENCE_LABEL: Record<'high' | 'medium' | 'low', string> = {
-  high: 'alta',
-  medium: 'media',
-  low: 'baja',
 };
 
 const FOOD_ICONS = [
@@ -195,7 +190,7 @@ export default function CreateFoodScreen() {
     setProtein(formatNumber(data.protein_g));
     setCarbs(formatNumber(data.carbs_g));
     setFat(formatNumber(data.fat_g));
-    const conf = data.confidence ? CONFIDENCE_LABEL[data.confidence] : null;
+    const conf = confidenceLabel(data.confidence);
     const parts: string[] = [];
     if (conf) parts.push(`Confianza ${conf}`);
     if (data.notes && data.notes.trim().length > 0) parts.push(data.notes.trim());

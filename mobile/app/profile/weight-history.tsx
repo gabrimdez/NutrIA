@@ -282,7 +282,6 @@ export default function WeightHistoryScreen() {
         weight_kg: kg,
         date: new Date().toISOString().split('T')[0],
       });
-      await api.put('/api/v1/me/profile', { current_weight_kg: kg });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['weight-history'] });

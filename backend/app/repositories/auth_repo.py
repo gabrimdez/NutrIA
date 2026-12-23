@@ -89,6 +89,14 @@ class AuthRepository:
         )
         await self.db.execute(stmt)
 
+    async def relink_rotated_refresh_token(self, token_hash: str, replaced_by_hash: str) -> None:
+        stmt = (
+            update(AuthRefreshToken)
+            .where(AuthRefreshToken.token_hash == token_hash, AuthRefreshToken.revoked_at.is_not(None))
+            .values(replaced_by_hash=replaced_by_hash)
+        )
+        await self.db.execute(stmt)
+
     async def revoke_refresh_tokens_for_user(self, user_id: UUID, revoked_at) -> None:
         stmt = (
             update(AuthRefreshToken)

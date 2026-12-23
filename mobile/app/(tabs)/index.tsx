@@ -2443,7 +2443,6 @@ export default function HomeScreen() {
         weight_kg: kg,
         date: new Date().toISOString().split('T')[0],
       });
-      await api.put('/api/v1/me/profile', { current_weight_kg: kg });
     },
     onSuccess: () => {
       weightQueryClient.invalidateQueries({ queryKey: ['weight-history'] });

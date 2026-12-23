@@ -16,7 +16,10 @@ import * as ImagePicker from 'expo-image-picker';
 import { useMutation } from '@tanstack/react-query';
 import { readAsStringAsync, EncodingType } from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
-import { api } from '../../src/lib/api';
+import { ensureSession } from '../../src/lib/api';
+import { confidenceToReview } from '../../src/lib/confidenceLabel';
+import { analyzeMealPhoto } from '../../src/lib/photoAnalysisApi';
+import { toUserFacingErrorMessage } from '../../src/lib/userFacingError';
 import { Button, Surface, Input, LoadingScreen } from '../../src/components';
 import { colors, spacing, typography, borderRadius, screenPaddingX, actionIntentStyles } from '../../src/theme';
 import { PhotoAnalysis, PhotoAnalysisItem } from '../../src/types';
@@ -198,8 +201,8 @@ function RecipePhotoItemRow({ item, index, unit, onGrams, onUnitChange, onRemove
       </View>
       <MacroEnergySplitBar proteinG={item.protein_g} carbsG={item.carbs_g} fatG={item.fat_g} />
 
-      {item.confidence !== 'high' && (
-        <Text style={s.itemConfidence}>Confianza: {item.confidence}</Text>
+      {confidenceToReview(item.confidence) && (
+        <Text style={s.itemConfidence}>Confianza: {confidenceToReview(item.confidence)}</Text>
       )}
     </Surface>
   );
@@ -239,12 +242,7 @@ export default function RecipeFromPhotoScreen() {
   const analyzeMutation = useMutation({
     mutationFn: async ({ uri, mimeType }: { uri: string; mimeType: string }) => {
       const base64 = await readAsStringAsync(uri, { encoding: EncodingType.Base64 });
-      const body = { image_base64: base64, mime_type: mimeType };
-      try {
-        return await api.post<PhotoAnalysis>('/api/v1/foods/analyze-photo', body);
-      } catch {
-        return await api.post<PhotoAnalysis>('/api/v1/foods/analyze-photo', body);
-      }
+      return analyzeMealPhoto(base64, mimeType);
     },
     onSuccess: (data) => {
       setAnalysis(data);
@@ -258,12 +256,13 @@ export default function RecipeFromPhotoScreen() {
         alertVisionQuotaExceeded();
         return;
       }
-      Alert.alert('Error', msg || 'No se pudo analizar la imagen');
+      Alert.alert('No se pudo analizar la foto', toUserFacingErrorMessage(e));
     },
   });
 
   // ---- Image actions ----
   const pickImage = async () => {
+    if (!(await ensureSession())) return;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       quality: 0.8,
@@ -277,6 +276,7 @@ export default function RecipeFromPhotoScreen() {
   };
 
   const takePhoto = async () => {
+    if (!(await ensureSession())) return;
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
       Alert.alert('Permiso', 'Se necesita acceso a la cámara');
@@ -456,8 +456,8 @@ export default function RecipeFromPhotoScreen() {
           fatG={totals.fat}
         />
 
-        {analysis.overall_confidence !== 'high' && (
-          <Text style={s.confidenceWarn}>Confianza: {analysis.overall_confidence}. Revisa las cantidades.</Text>
+        {confidenceToReview(analysis.overall_confidence) && (
+          <Text style={s.confidenceWarn}>Confianza: {confidenceToReview(analysis.overall_confidence)}. Revisa las cantidades.</Text>
         )}
 
         {/* Detected items */}

@@ -49,6 +49,7 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberSession, setRememberSession] = useState(true);
+  const sessionExpired = useAuthStore((s) => s.sessionExpired);
   const [loading, setLoading] = useState(false);
   const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
   const [appleAvailable, setAppleAvailable] = useState(false);
@@ -243,6 +244,11 @@ export default function LoginScreen() {
             </Animated.View>
 
             <Animated.View style={[styles.form, formAnimStyle]}>
+              {sessionExpired ? (
+                <Text style={styles.expiredNotice} accessibilityRole="alert">
+                  Tu sesión ha caducado. Vuelve a entrar para continuar.
+                </Text>
+              ) : null}
               <Input
                 label="Email"
                 value={email}
@@ -349,6 +355,7 @@ const styles = StyleSheet.create({
   subtitle: { ...typography.body, color: colors.textSecondary, marginTop: spacing.sm },
   form: { marginBottom: spacing.xxl },
   footer: { alignItems: 'center' },
+  expiredNotice: { ...typography.caption, color: colors.warning, textAlign: 'center', marginBottom: spacing.md },
   forgotLink: { alignSelf: 'flex-end', paddingVertical: spacing.xs, marginBottom: spacing.md },
   forgotText: { ...typography.caption, color: colors.primaryLight, fontWeight: '600' },
   rememberRow: {

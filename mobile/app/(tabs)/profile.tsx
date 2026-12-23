@@ -24,10 +24,10 @@ import { router, useFocusEffect } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { WEB_COOKIE_SESSION_TOKEN, api, getCsrfHeaders } from '../../src/lib/api';
+import { WEB_COOKIE_SESSION_TOKEN, api, getCsrfHeaders, renewSession } from '../../src/lib/api';
 import { getApiBaseUrl, normalizeBackendAssetUrl } from '../../src/lib/appEnv';
 import { toUserFacingErrorMessage } from '../../src/lib/userFacingError';
-import { clearAuth, refreshAuth } from '../../src/lib/authStorage';
+import { clearAuth } from '../../src/lib/authStorage';
 import { prefetchBadgeCatalogs } from '../../src/lib/badgeCatalog';
 import { queryClient } from '../../src/lib/queryClient';
 import { useAuthStore } from '../../src/store/authStore';
@@ -228,14 +228,10 @@ export default function ProfileScreen() {
 
       let uploadResp = await fetch(`${getApiBaseUrl()}/api/v1/me/avatar`, buildUploadOptions(token));
       if (uploadResp.status === 401) {
-        const refreshed = await refreshAuth();
-        if (refreshed) {
-          useAuthStore.getState().setAuth(refreshed.token, refreshed.user, refreshed.refreshToken);
-          uploadResp = await fetch(`${getApiBaseUrl()}/api/v1/me/avatar`, buildUploadOptions(refreshed.token));
-        } else {
-          useAuthStore.getState().signOut();
-          throw new Error('Tu sesión ha expirado. Inicia sesión de nuevo.');
-        }
+        await renewSession();
+        const renewedToken = useAuthStore.getState().session?.access_token;
+        if (!renewedToken) throw new Error('Tu sesión ha expirado. Inicia sesión de nuevo.');
+        uploadResp = await fetch(`${getApiBaseUrl()}/api/v1/me/avatar`, buildUploadOptions(renewedToken));
       }
 
       if (!uploadResp.ok) {

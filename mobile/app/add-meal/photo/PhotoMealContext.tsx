@@ -5,7 +5,9 @@ import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { readAsStringAsync, EncodingType } from 'expo-file-system/legacy';
-import { api } from '../../../src/lib/api';
+import { api, ensureSession } from '../../../src/lib/api';
+import { analyzeMealPhoto } from '../../../src/lib/photoAnalysisApi';
+import { toUserFacingErrorMessage } from '../../../src/lib/userFacingError';
 import { PhotoAnalysis, PhotoAnalysisItem } from '../../../src/types';
 import { scaleMacrosToGrams, kcalFromMacros, roundMacroG } from '../../../src/lib/mealItemMath';
 import { invalidateMealRelatedQueries } from '../../../src/lib/mealQueryInvalidation';
@@ -181,12 +183,7 @@ export function PhotoMealStateProvider({ children }: { children: React.ReactNode
   const analyzeMutation = useMutation({
     mutationFn: async ({ uri, mimeType }: { uri: string; mimeType: string }) => {
       const base64 = await readAsStringAsync(uri, { encoding: EncodingType.Base64 });
-      const body = { image_base64: base64, mime_type: mimeType };
-      try {
-        return await api.post<PhotoAnalysis>('/api/v1/foods/analyze-photo', body);
-      } catch {
-        return await api.post<PhotoAnalysis>('/api/v1/foods/analyze-photo', body);
-      }
+      return analyzeMealPhoto(base64, mimeType);
     },
     onSuccess: (data) => {
       setAnalysis(data);
@@ -199,7 +196,7 @@ export function PhotoMealStateProvider({ children }: { children: React.ReactNode
         alertVisionQuotaExceeded({ onDismiss: () => router.back() });
         return;
       }
-      Alert.alert('Error', msg);
+      Alert.alert('No se pudo analizar la foto', toUserFacingErrorMessage(e));
     },
   });
 
@@ -255,10 +252,11 @@ export function PhotoMealStateProvider({ children }: { children: React.ReactNode
       invalidateMealRelatedQueries(queryClient);
       router.back();
     },
-    onError: (e: unknown) => Alert.alert('Error', e instanceof Error ? e.message : String(e)),
+    onError: (e: unknown) => Alert.alert('No se pudo guardar', toUserFacingErrorMessage(e)),
   });
 
   const pickImage = useCallback(async () => {
+    if (!(await ensureSession())) return;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       quality: 0.8,
@@ -273,6 +271,7 @@ export function PhotoMealStateProvider({ children }: { children: React.ReactNode
   }, [analyzeMutation, prepareImageUri]);
 
   const takePhoto = useCallback(async () => {
+    if (!(await ensureSession())) return;
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
       Alert.alert('Permiso', 'Se necesita acceso a la cámara');

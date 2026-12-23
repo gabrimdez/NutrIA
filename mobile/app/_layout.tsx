@@ -12,6 +12,7 @@ import { BadgeToast } from '../src/components/BadgeToast';
 import { BadgeUnlockWatcher } from '../src/components/BadgeUnlockWatcher';
 import { EmailVerificationRequiredHost } from '../src/components/EmailVerificationRequiredHost';
 import { PremiumLockHost } from '../src/components/PremiumLockHost';
+import { SessionExpiredHost } from '../src/components/SessionExpiredHost';
 import { useAuthStore } from '../src/store/authStore';
 import { colors } from '../src/theme';
 
@@ -68,6 +69,7 @@ export default function RootLayout() {
         ) : null}
         <PremiumLockHost />
         <EmailVerificationRequiredHost />
+        <SessionExpiredHost />
       </QueryClientProvider>
     </GestureHandlerRootView>
   );
